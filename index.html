@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <title>FLUX.TXT</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dropbox.js/10.34.0/Dropbox-sdk.min.js"></script>
+    <script>tailwind.config = { darkMode: 'class' }</script>
+</head>
+<body class="bg-white dark:bg-black text-black dark:text-white p-6 transition-colors">
+
+    <div class="w-full max-w-2xl mx-auto">
+        <div class="flex justify-between items-center mb-8 border-b border-black dark:border-white pb-6">
+            <h1 class="text-3xl font-bold uppercase tracking-widest">FLUX.TXT</h1>
+            <button id="authBtn" onclick="authenticate()" class="text-[11px] font-bold uppercase hover:underline">CONECTAR DROPBOX</button>
+        </div>
+
+        <div id="app" class="hidden">
+            <div class="flex gap-4 mb-8">
+                <input type="text" id="taskInput" class="flex-grow border-b border-black dark:border-white bg-transparent py-2 focus:outline-none" placeholder="Tarea *2">
+                <button onclick="saveTask()" class="text-[11px] font-bold uppercase tracking-wider">GUARDAR</button>
+            </div>
+            <div id="todoList" class="flex flex-col border-t border-gray-200 dark:border-gray-800"></div>
+        </div>
+    </div>
+
+    <script>
+        const CLIENT_ID = '3vfy6vvsbb5ajl1'; // <--- PEGA TU KEY AQUÍ
+        let dbx = new Dropbox.Dropbox({ clientId: CLIENT_ID });
+        let tasks = [];
+
+        // 1. Manejo de autenticación
+        function authenticate() {
+            const authUrl = dbx.auth.getAuthenticationUrl('https://localhost'); // Ajusta a tu URL final
+            window.location.href = authUrl;
+        }
+
+        // Comprobar si volvemos de Dropbox con el token
+        const hash = new URLSearchParams(window.location.hash.substring(1));
+        const accessToken = hash.get('access_token');
+        if (accessToken) {
+            dbx = new Dropbox.Dropbox({ accessToken: accessToken });
+            document.getElementById('authBtn').innerText = 'CONECTADO';
+            document.getElementById('app').classList.remove('hidden');
+            loadFromDropbox();
+        }
+
+        // 2. Sincronización con Dropbox
+        async function loadFromDropbox() {
+            try {
+                const response = await dbx.filesDownload({ path: '/flux.txt' });
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    tasks = e.target.result.split('\n').filter(t => t);
+                    render();
+                };
+                reader.readAsText(response.result.fileBlob);
+            } catch (e) { console.log('Archivo no existe, creando nuevo...'); }
+        }
+
+        async function syncToDropbox() {
+            const content = tasks.join('\n');
+            await dbx.filesUpload({ path: '/flux.txt', contents: content, mode: { '.tag': 'overwrite' } });
+        }
+
+        // 3. Funciones base (Save/Render)
+        async function saveTask() {
+            const input = document.getElementById('taskInput');
+            tasks.push(input.value);
+            input.value = '';
+            await syncToDropbox();
+            render();
+        }
+
+        function render() {
+            const list = document.getElementById('todoList');
+            list.innerHTML = tasks.map((t, i) => `
+                <div class="py-4 border-b border-gray-100 dark:border-gray-800 flex justify-between">
+                    <span>${t}</span>
+                    <button onclick="deleteTask(${i})" class="text-[9px] uppercase font-bold">Eliminar</button>
+                </div>
+            `).join('');
+        }
+
+        async function deleteTask(i) {
+            tasks.splice(i, 1);
+            await syncToDropbox();
+            render();
+        }
+    </script>
+</body>
+</html>
